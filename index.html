@@ -20,6 +20,24 @@
     #panel td:first-child { padding-right: 10px; color: #aaa; }
     #panel button { margin-top: 8px; width: 100%; cursor: pointer; }
     #status { margin-top: 6px; color: #f0b429; white-space: pre-wrap; }
+    #chat {
+      position: absolute; top: 50px; right: 10px; bottom: 40px; z-index: 10;
+      width: 340px; display: flex; flex-direction: column;
+      background: rgba(30, 30, 36, 0.85); color: #eee;
+      font: 13px/1.45 sans-serif; border-radius: 6px;
+    }
+    #chat header { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid #444; }
+    #chat h2 { font: bold 14px monospace; margin: 0; }
+    #chatClear { cursor: pointer; font-size: 12px; }
+    #chatLog { flex: 1; overflow-y: auto; padding: 8px 12px; }
+    .msg { margin: 6px 0; padding: 6px 9px; border-radius: 6px; white-space: pre-wrap; word-wrap: break-word; }
+    .msg.user { background: #2f4f6f; margin-left: 30px; }
+    .msg.assistant { background: #3a3a44; margin-right: 30px; }
+    .msg.status { color: #9ad; font-size: 12px; padding: 2px 9px; }
+    .msg.error { color: #f0b429; font-size: 12px; padding: 2px 9px; }
+    #chatForm { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid #444; }
+    #chatInput { flex: 1; resize: none; height: 54px; font: 13px sans-serif; }
+    #chatSend { cursor: pointer; }
   </style>
 </head>
 <body>
@@ -36,7 +54,19 @@
     <button id="followBtn">Follow ICESat-2</button>
     <div id="status"></div>
   </div>
+  <div id="chat">
+    <header>
+      <h2>Ask about ICESat-2</h2>
+      <button id="chatClear" type="button">Clear</button>
+    </header>
+    <div id="chatLog"></div>
+    <form id="chatForm">
+      <textarea id="chatInput" placeholder="e.g. When does it next pass over Greenland? Show me."></textarea>
+      <button id="chatSend" type="submit">Send</button>
+    </form>
+  </div>
   <script src="config.js"></script>
   <script src="app.js"></script>
+  <script src="chat.js"></script>
 </body>
 </html>

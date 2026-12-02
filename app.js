@@ -131,11 +131,43 @@ async function loadTle() {
   }
 }
 
-document.getElementById("followBtn").addEventListener("click", (event) => {
-  const following = viewer.trackedEntity === satEntity;
-  viewer.trackedEntity = following ? undefined : satEntity;
-  event.target.textContent = following ? "Follow ICESat-2" : "Stop following";
-});
+const followBtn = document.getElementById("followBtn");
+
+function setFollow(on) {
+  viewer.trackedEntity = on ? satEntity : undefined;
+  followBtn.textContent = on ? "Stop following" : "Follow ICESat-2";
+}
+
+followBtn.addEventListener("click", () => setFollow(viewer.trackedEntity !== satEntity));
+
+// Live clock follows system time; a set time runs forward from there at real-time speed.
+function setClockLive() {
+  viewer.clock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK;
+  viewer.clock.currentTime = Cesium.JulianDate.now();
+  rebuildTracks();
+  updatePanel();
+}
+
+function setClockTime(date) {
+  viewer.clock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK_MULTIPLIER;
+  viewer.clock.multiplier = 1;
+  viewer.clock.currentTime = Cesium.JulianDate.fromDate(date);
+  rebuildTracks();
+  updatePanel();
+}
+
+// Shared with chat.js, which runs Claude's tool calls against the globe.
+window.icesat = {
+  viewer,
+  propagate,
+  setFollow,
+  setClockLive,
+  setClockTime,
+  isFollowing: () => viewer.trackedEntity === satEntity,
+  isClockLive: () => viewer.clock.clockStep === Cesium.ClockStep.SYSTEM_CLOCK,
+  clockDate: () => Cesium.JulianDate.toDate(viewer.clock.currentTime),
+  tleEpoch: () => (satrec ? tleEpochString() : null),
+};
 
 loadTle();
 setInterval(loadTle, TLE_REFRESH_MS);
