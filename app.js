@@ -22,6 +22,7 @@ const viewer = new Cesium.Viewer("cesiumContainer", {
   terrain: Cesium.Terrain.fromWorldTerrain(),
   timeline: true,
   animation: true,
+  navigationInstructionsInitiallyVisible: false,   // help stays on the ? button; keeps the chat panel clear
 });
 
 // Run the clock in real time, starting now.
