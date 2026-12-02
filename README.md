@@ -2,7 +2,7 @@
 
 A CesiumJS web application that shows the current position of ICESat-2 (NORAD 43613) in real time. The page downloads ICESat-2's two-line element set (TLE) from CelesTrak and propagates it in the browser with satellite.js (SGP4), updating the satellite entity every frame. It also draws the orbit path one period behind and one ahead, the ground track, and a panel with live latitude, longitude, altitude, and TLE epoch.
 
-A chat panel on the right connects to Claude Opus 5.5 through a FastAPI server and ASU's CreateAI platform (model `aws/claude5_5_opus` on CreateAI's OpenAI-compatible endpoint, `https://api-main.aiml.asu.edu/v1`). Each message carries a snapshot of the live satellite state, and Claude can control the globe through five tools that run in the browser: `get_satellite_state`, `find_next_passes`, `set_clock_time`, `fly_to`, and `follow_satellite`.
+A chat panel on the right connects to Claude Opus 5.5 (by default) through a FastAPI server and ASU's CreateAI platform (model `aws/claude5_5_opus` on CreateAI's OpenAI-compatible endpoint, `https://api-main.aiml.asu.edu/v1`). Each message carries a snapshot of the live satellite state, and Claude can control the globe through five tools that run in the browser: `get_satellite_state`, `find_next_passes`, `set_clock_time`, `fly_to`, and `follow_satellite`.
 
 ## Requirements
 
@@ -28,6 +28,13 @@ CesiumJS 1.146.0 and satellite.js 5.0.0 load from the jsDelivr CDN, so there is 
    mkdir -p ~/.config/createai
    echo 'CREATEAI_API_KEY="<your CreateAI token>"' > ~/.config/createai/env
    chmod 600 ~/.config/createai/env
+   ```
+
+   The model defaults to Claude Opus 5.5 (`aws/claude5_5_opus`) and the endpoint to `https://api-main.aiml.asu.edu/v1`. If your CreateAI project uses a different model or endpoint, add either line to the same file:
+
+   ```
+   CREATEAI_MODEL="<model name from your CreateAI project>"
+   CREATEAI_BASE_URL="<CreateAI endpoint>"
    ```
 
    `run.sh` loads this file and passes the token only to the server process, so it never sits in a file the browser can download or in a cloud-synced folder. Do not store it as `ANTHROPIC_API_KEY`: Anthropic tools, Claude Code included, read that variable and would fail to sign in with a CreateAI token.

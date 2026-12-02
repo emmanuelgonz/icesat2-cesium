@@ -3,7 +3,8 @@
 Claude is reached through ASU's CreateAI platform, which exposes an OpenAI-compatible
 Chat Completions endpoint; the OpenAI SDK is used only as the client for that gateway.
 The CreateAI service token is read from the CREATEAI_API_KEY environment variable (run.sh
-loads it from ~/.config/createai/env) and is never sent to the browser. The server is
+loads it from ~/.config/createai/env) and is never sent to the browser. The same file may set
+CREATEAI_MODEL and CREATEAI_BASE_URL to override the default model and endpoint. The server is
 stateless: the browser holds the conversation and sends the full history with every /chat
 request. Tools run in the browser, so the server only streams Claude's reply back.
 
@@ -28,8 +29,9 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent
-CREATEAI_BASE_URL = "https://api-main.aiml.asu.edu/v1"
-MODEL = "aws/claude5_5_opus"      # Claude Opus 5.5 in the CreateAI model catalog
+# Both can be overridden in ~/.config/createai/env, e.g. for a project without Opus 5.5 access.
+CREATEAI_BASE_URL = os.environ.get("CREATEAI_BASE_URL") or "https://api-main.aiml.asu.edu/v1"
+MODEL = os.environ.get("CREATEAI_MODEL") or "aws/claude5_5_opus"   # default: Claude Opus 5.5
 MAX_TOKENS = 16000
 
 # CelesTrak usage policy: GP data updates every 2 h, download it at most once per update, and stop
