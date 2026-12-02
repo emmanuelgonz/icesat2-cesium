@@ -1,11 +1,11 @@
 // ICESat-2 real-time tracker: CelesTrak TLE + satellite.js SGP4 propagation in CesiumJS.
+// The TLE comes from this app's server (/tle), which caches CelesTrak's data for every browser.
 
 // Cesium ion access token comes from config.js (copy config.example.js).
 const CESIUM_ION_TOKEN = window.CESIUM_ION_TOKEN || "";
 
-const NORAD_ID = 43613;
-const TLE_URL = `https://celestrak.org/NORAD/elements/gp.php?CATNR=${NORAD_ID}&FORMAT=TLE`;
-const TLE_REFRESH_MS = 6 * 60 * 60 * 1000;   // re-download TLE every 6 h
+const TLE_URL = "/tle";
+const TLE_REFRESH_MS = 6 * 60 * 60 * 1000;   // ask the server for the TLE every 6 h
 const TRACK_REFRESH_MS = 60 * 1000;           // rebuild orbit path / ground track every 60 s
 const TRACK_STEP_S = 30;                      // sample spacing along the orbit path
 
@@ -118,13 +118,14 @@ function tleEpochString() {
 async function loadTle() {
   try {
     const response = await fetch(TLE_URL);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const lines = (await response.text()).trim().split(/\r?\n/).map((l) => l.trim());
-    const line1 = lines.find((l) => l.startsWith("1 "));
-    const line2 = lines.find((l) => l.startsWith("2 "));
-    if (!line1 || !line2) throw new Error("TLE lines not found in CelesTrak response");
-    satrec = satellite.twoline2satrec(line1, line2);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    satrec = satellite.twoline2satrec(data.line1, data.line2);
     document.getElementById("epoch").textContent = tleEpochString();
+    statusEl.textContent = data.stale
+      ? `Using cached TLE downloaded ${data.fetched_at_utc.replace("T", " ").slice(0, 16)} UTC` +
+        (data.last_error ? ` (${data.last_error})` : "")
+      : "";
     rebuildTracks();
   } catch (err) {
     console.error(err);

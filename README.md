@@ -55,7 +55,7 @@ The server sends only `index.html`, `app.js`, `chat.js`, and `config.js` to the 
 
 - **Follow ICESat-2** locks the camera onto the satellite. Click again to release it.
 - The orbit path is cyan and the ground track is yellow. Both are rebuilt every 60 s.
-- The TLE is downloaded again every 6 h.
+- The server downloads the TLE from CelesTrak at most once every 2 h, CelesTrak's update cycle, and serves it to every browser from `/tle`; pages ask for it every 6 h. After any CelesTrak error the server stops downloading for 2 h and keeps serving the last good TLE, as CelesTrak's usage policy (https://celestrak.org/usage-policy.php) requires. The cache is in `.cache/`, which git ignores.
 - Ask the chat panel questions such as "Where is it now?" or "When does it next pass within 200 km of Summit Station, Greenland? Show me." **Clear** starts a new conversation.
 
-These intervals are constants at the top of `app.js` and `chat.js`.
+These intervals are constants at the top of `server.py`, `app.js`, and `chat.js`.

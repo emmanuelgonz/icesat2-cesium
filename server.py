@@ -7,11 +7,19 @@ loads it from ~/.config/createai/env) and is never sent to the browser. The serv
 stateless: the browser holds the conversation and sends the full history with every /chat
 request. Tools run in the browser, so the server only streams Claude's reply back.
 
+The ICESat-2 TLE is downloaded from CelesTrak by the server, at most once per 2 hours, and
+served to every browser from /tle (see TleCache).
+
 Run with:  ./run.sh
 """
 
+import asyncio
+import gzip
 import json
 import os
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import openai
@@ -23,6 +31,14 @@ ROOT = Path(__file__).resolve().parent
 CREATEAI_BASE_URL = "https://api-main.aiml.asu.edu/v1"
 MODEL = "aws/claude5_5_opus"      # Claude Opus 5.5 in the CreateAI model catalog
 MAX_TOKENS = 16000
+
+# CelesTrak usage policy: GP data updates every 2 h, download it at most once per update, and stop
+# requesting after any non-200 response. One server-side cache serves every browser.
+NORAD_ID = 43613
+TLE_URL = f"https://celestrak.org/NORAD/elements/gp.php?CATNR={NORAD_ID}&FORMAT=TLE"
+TLE_MAX_AGE_S = 2 * 3600          # re-download no more often than CelesTrak's update cycle
+TLE_BACKOFF_S = 2 * 3600          # pause after any non-200 response or network failure
+TLE_CACHE_FILE = ROOT / ".cache" / f"tle_{NORAD_ID}.json"   # not in STATIC_FILES, so never served
 
 if not os.environ.get("CREATEAI_API_KEY"):
     raise SystemExit("CREATEAI_API_KEY is not set; start the server with ./run.sh")
@@ -120,6 +136,62 @@ TOOLS = [
     ),
 ]
 
+class TleCache:
+    """Holds the latest TLE in memory and on disk; the backoff time also survives restarts."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.lock = asyncio.Lock()
+        self.state = {"line1": None, "line2": None, "fetched_at": 0.0, "backoff_until": 0.0, "last_error": None}
+        if path.is_file():
+            try:
+                self.state.update(json.loads(path.read_text()))
+            except (OSError, ValueError):
+                pass
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(self.state))
+
+    @staticmethod
+    def _download() -> tuple[int, str]:
+        req = urllib.request.Request(
+            TLE_URL, headers={"Accept-Encoding": "gzip", "User-Agent": "icesat2-cesium-tracker"}
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                body = resp.read()
+                if resp.headers.get("Content-Encoding") == "gzip":
+                    body = gzip.decompress(body)
+                return resp.status, body.decode("utf-8", "replace")
+        except urllib.error.HTTPError as err:
+            return err.code, ""
+
+    async def get(self) -> dict:
+        async with self.lock:
+            now = time.time()
+            st = self.state
+            fresh = st["line1"] and now - st["fetched_at"] < TLE_MAX_AGE_S
+            if not fresh and now >= st["backoff_until"]:
+                try:
+                    status, text = await asyncio.to_thread(self._download)
+                except (urllib.error.URLError, OSError) as err:
+                    status, text = 0, ""
+                    st["last_error"] = f"network error: {err}"
+                lines = [ln.strip() for ln in text.splitlines()]
+                line1 = next((ln for ln in lines if ln.startswith("1 ")), None)
+                line2 = next((ln for ln in lines if ln.startswith("2 ")), None)
+                if status == 200 and line1 and line2:
+                    st.update(line1=line1, line2=line2, fetched_at=now, last_error=None)
+                else:
+                    if status:
+                        st["last_error"] = f"CelesTrak HTTP {status}" if status != 200 else "no TLE lines in response"
+                    st["backoff_until"] = now + TLE_BACKOFF_S
+                self._save()
+            return dict(st)
+
+
+tle_cache = TleCache(TLE_CACHE_FILE)
 client = openai.AsyncOpenAI(api_key=os.environ["CREATEAI_API_KEY"], base_url=CREATEAI_BASE_URL)
 app = FastAPI()
 
@@ -190,6 +262,24 @@ async def chat(request: ChatRequest):
     if not request.messages:
         raise HTTPException(status_code=400, detail="messages must not be empty")
     return StreamingResponse(stream_chat(request.messages), media_type="text/event-stream")
+
+
+@app.get("/tle")
+async def tle():
+    st = await tle_cache.get()
+    now = time.time()
+    if not st["line1"]:
+        raise HTTPException(status_code=503, detail=f"No TLE available yet ({st['last_error'] or 'not downloaded'}).")
+    return {
+        "norad_id": NORAD_ID,
+        "line1": st["line1"],
+        "line2": st["line2"],
+        "fetched_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(st["fetched_at"])),
+        "stale": now - st["fetched_at"] >= TLE_MAX_AGE_S,
+        "last_error": st["last_error"],
+        "retry_after_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(st["backoff_until"]))
+        if st["backoff_until"] > now else None,
+    }
 
 
 @app.get("/")
