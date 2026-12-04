@@ -37,6 +37,24 @@ CesiumJS 1.146.0 and satellite.js 5.0.0 load from the jsDelivr CDN, so there is 
    CREATEAI_BASE_URL="<CreateAI endpoint>"
    ```
 
+   Claude models in the CreateAI catalog as of December 2026, any of which can be set as `CREATEAI_MODEL`:
+
+   | Family | Model names |
+   |---|---|
+   | Opus | `aws/claude5_5_opus` (default), `aws/claude5_opus`, `aws/claude4_8_opus`, `aws/claude4_7_opus`, `aws/claude4_6_opus`, `aws/claude4_5_opus`, `aws/claude4_1_opus` |
+   | Sonnet | `aws/claude5_5_sonnet`, `aws/claude5_sonnet`, `aws/claude4_6_sonnet`, `aws/claude4_5_sonnet` |
+   | Haiku | `aws/claude5_5_haiku`, `aws/claude4_5_haiku` |
+   | Fable | `aws/claude5_1_fable`, `aws/claude5_fable` |
+
+   Sonnet and Haiku answer faster and cost less than Opus. The catalog differs between CreateAI projects and changes over time; list the models your token can use with:
+
+   ```
+   set -a; . ~/.config/createai/env; set +a
+   curl -s -H "Authorization: Bearer $CREATEAI_API_KEY" https://api-main.aiml.asu.edu/v1/models | python3 -m json.tool | grep '"id"'
+   ```
+
+   Restart `./run.sh` after changing the model. The server logs one `chat timing:` line per Claude request (time to first and last output, total time), which helps compare models.
+
    `run.sh` loads this file and passes the token only to the server process, so it never sits in a file the browser can download or in a cloud-synced folder. Do not store it as `ANTHROPIC_API_KEY`: Anthropic tools, Claude Code included, read that variable and would fail to sign in with a CreateAI token.
 
 3. Create the virtual environment and install the dependencies:
