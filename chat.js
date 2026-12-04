@@ -178,6 +178,39 @@ function addBubble(role, text = "") {
   return div;
 }
 
+// One status line at a time: what the panel is waiting on. Removed when Claude's text arrives
+// or the turn ends, so finished steps do not leave stale "running" lines behind.
+const TOOL_STATUS = {
+  get_satellite_state: "Reading the satellite position...",
+  find_next_passes: "Searching for passes...",
+  set_clock_time: "Setting the clock...",
+  fly_to: "Moving the camera...",
+  follow_satellite: "Updating camera follow...",
+};
+let statusBubble = null;
+let statusTimer = null;
+
+function setStatus(text, showElapsed = false) {
+  clearStatus();
+  statusBubble = addBubble("status", text);
+  if (showElapsed) {
+    const started = Date.now();
+    statusTimer = setInterval(() => {
+      statusBubble.textContent = `${text} ${Math.round((Date.now() - started) / 1000)} s`;
+    }, 1000);
+  }
+}
+
+function clearStatus() {
+  clearInterval(statusTimer);
+  statusTimer = null;
+  statusBubble?.remove();
+  statusBubble = null;
+}
+
+// Lets the browser draw the status line before a synchronous tool blocks the page.
+const nextPaint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+
 function setBusy(value) {
   busy = value;
   chatSend.disabled = value;
@@ -189,6 +222,7 @@ function setBusy(value) {
 
 // POST the history to /chat and read the server-sent events; returns the "done" or "error" event.
 async function requestTurn(bubble) {
+  setStatus("Waiting for Claude...", true);
   const response = await fetch("/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -211,10 +245,9 @@ async function requestTurn(bubble) {
       if (!chunk.startsWith("data: ")) continue;
       const event = JSON.parse(chunk.slice(6));
       if (event.type === "text") {
+        if (statusBubble) clearStatus();
         bubble.textContent += event.text;
         chatLog.scrollTop = chatLog.scrollHeight;
-      } else if (event.type === "tool_start") {
-        addBubble("status", `Running ${event.name}...`);
       } else if (event.type === "done" || event.type === "error") {
         last = event;
       }
@@ -232,6 +265,7 @@ async function converse() {
     } catch (err) {
       event = { type: "error", message: `Network error: ${err.message}` };
     }
+    clearStatus();
     if (!bubble.textContent) bubble.remove();
 
     if (event.type === "error") {
@@ -253,7 +287,11 @@ async function converse() {
     if (!toolCalls.length) return;
 
     // One tool message per call, in order, directly after the assistant message.
-    for (const call of toolCalls) messages.push(runTool(call));
+    for (const call of toolCalls) {
+      setStatus(TOOL_STATUS[call.function?.name] || `Running ${call.function?.name}...`);
+      await nextPaint();
+      messages.push(runTool(call));
+    }
   }
   addBubble("error", `Stopped after ${MAX_TOOL_ROUNDS} tool rounds.`);
 }
@@ -269,6 +307,7 @@ chatForm.addEventListener("submit", async (event) => {
   try {
     await converse();
   } finally {
+    clearStatus();
     setBusy(false);
   }
 });

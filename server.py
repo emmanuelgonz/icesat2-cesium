@@ -17,6 +17,7 @@ Run with:  ./run.sh
 import asyncio
 import gzip
 import json
+import logging
 import os
 import time
 import urllib.error
@@ -33,6 +34,7 @@ ROOT = Path(__file__).resolve().parent
 CREATEAI_BASE_URL = os.environ.get("CREATEAI_BASE_URL") or "https://api-main.aiml.asu.edu/v1"
 MODEL = os.environ.get("CREATEAI_MODEL") or "aws/claude5_5_opus"   # default: Claude Opus 5.5
 MAX_TOKENS = 16000
+CHAT_TIMEOUT_S = 120             # whole CreateAI reply must arrive within this time
 
 # CelesTrak usage policy: GP data updates every 2 h, download it at most once per update, and stop
 # requesting after any non-200 response. One server-side cache serves every browser.
@@ -196,6 +198,7 @@ class TleCache:
 tle_cache = TleCache(TLE_CACHE_FILE)
 client = openai.AsyncOpenAI(api_key=os.environ["CREATEAI_API_KEY"], base_url=CREATEAI_BASE_URL)
 app = FastAPI()
+log = logging.getLogger("uvicorn.error")   # prints in the uvicorn console
 
 
 class ChatRequest(BaseModel):
@@ -210,19 +213,49 @@ async def stream_chat(messages: list[dict]):
     text_parts: list[str] = []
     tool_calls: dict[int, dict] = {}   # streamed tool calls, assembled by index
     finish_reason = None
-    try:
-        stream = await client.chat.completions.create(
-            model=MODEL,
-            max_tokens=MAX_TOKENS,
-            messages=[{"role": "system", "content": SYSTEM_PROMPT}, *messages],
-            tools=TOOLS,
-            stream=True,
+    loop = asyncio.get_running_loop()
+    t0 = loop.time()
+    deadline = t0 + CHAT_TIMEOUT_S
+    first_out = last_out = None        # seconds from request to first and last piece of output
+    chunks = 0
+
+    def log_timing(outcome: str) -> None:
+        # first_out ~= last_out with a long reply means CreateAI delivered the reply in one burst.
+        fmt = lambda v: "-" if v is None else f"{v:.1f}s"
+        names = ",".join(c["function"]["name"] for c in tool_calls.values()) or "-"
+        log.info(
+            "chat timing: %s model=%s first_output=%s last_output=%s total=%.1fs chunks=%d text_chars=%d tools=%s finish=%s",
+            outcome, MODEL, fmt(first_out), fmt(last_out), loop.time() - t0, chunks,
+            sum(map(len, text_parts)), names, finish_reason,
         )
-        async for chunk in stream:
+
+    stream = None
+    try:
+        stream = await asyncio.wait_for(
+            client.chat.completions.create(
+                model=MODEL,
+                max_tokens=MAX_TOKENS,
+                messages=[{"role": "system", "content": SYSTEM_PROMPT}, *messages],
+                tools=TOOLS,
+                stream=True,
+            ),
+            timeout=deadline - loop.time(),
+        )
+        chunk_iter = stream.__aiter__()
+        while True:
+            try:
+                chunk = await asyncio.wait_for(chunk_iter.__anext__(), timeout=deadline - loop.time())
+            except StopAsyncIteration:
+                break
+            chunks += 1
             if not chunk.choices:
                 continue
             choice = chunk.choices[0]
             delta = choice.delta
+            if delta and (delta.content or delta.tool_calls):
+                last_out = loop.time() - t0
+                if first_out is None:
+                    first_out = last_out
             if delta and delta.content:
                 text_parts.append(delta.content)
                 yield sse({"type": "text", "text": delta.content})
@@ -240,19 +273,30 @@ async def stream_chat(messages: list[dict]):
                     call["function"]["arguments"] += tc.function.arguments
             if choice.finish_reason:
                 finish_reason = choice.finish_reason
+    except asyncio.TimeoutError:
+        log_timing("timeout")
+        if stream is not None:
+            await stream.close()
+        yield sse({"type": "error", "message": f"CreateAI did not finish answering within {CHAT_TIMEOUT_S} s. Please try again."})
+        return
     except openai.AuthenticationError:
+        log_timing("error")
         yield sse({"type": "error", "message": "CreateAI rejected the API key (CREATEAI_API_KEY)."})
         return
     except openai.RateLimitError:
+        log_timing("error")
         yield sse({"type": "error", "message": "CreateAI rate or monthly budget limit reached. Try again later."})
         return
     except openai.APIStatusError as err:
+        log_timing("error")
         yield sse({"type": "error", "message": f"CreateAI error {err.status_code}: {err.message}"})
         return
     except openai.APIConnectionError:
+        log_timing("error")
         yield sse({"type": "error", "message": "Could not reach the CreateAI API."})
         return
 
+    log_timing("ok")
     assistant = {"role": "assistant", "content": "".join(text_parts) or None}
     if tool_calls:
         assistant["tool_calls"] = [tool_calls[i] for i in sorted(tool_calls)]
