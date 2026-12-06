@@ -53,7 +53,7 @@ CesiumJS 1.146.0 and satellite.js 5.0.0 load from the jsDelivr CDN, so there is 
    curl -s -H "Authorization: Bearer $CREATEAI_API_KEY" https://api-main.aiml.asu.edu/v1/models | python3 -m json.tool | grep '"id"'
    ```
 
-   Restart `./run.sh` after changing the model. The server logs one `chat timing:` line per Claude request (time to first and last output, total time), which helps compare models.
+   Restart `./run.sh` after changing the model. The server logs one `chat timing:` line per Claude request (time to first and last output, total time), which helps compare models. In that line, `model=` is the model the server asked for and `served_by=` is the model CreateAI reports in its reply, so matching values confirm the setting took effect.
 
    `run.sh` loads this file and passes the token only to the server process, so it never sits in a file the browser can download or in a cloud-synced folder. Do not store it as `ANTHROPIC_API_KEY`: Anthropic tools, Claude Code included, read that variable and would fail to sign in with a CreateAI token.
 
