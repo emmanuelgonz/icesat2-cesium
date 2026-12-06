@@ -218,14 +218,15 @@ async def stream_chat(messages: list[dict]):
     deadline = t0 + CHAT_TIMEOUT_S
     first_out = last_out = None        # seconds from request to first and last piece of output
     chunks = 0
+    served_models: set[str] = set()    # model names CreateAI reports in its reply chunks
 
     def log_timing(outcome: str) -> None:
         # first_out ~= last_out with a long reply means CreateAI delivered the reply in one burst.
         fmt = lambda v: "-" if v is None else f"{v:.1f}s"
         names = ",".join(c["function"]["name"] for c in tool_calls.values()) or "-"
         log.info(
-            "chat timing: %s model=%s first_output=%s last_output=%s total=%.1fs chunks=%d text_chars=%d tools=%s finish=%s",
-            outcome, MODEL, fmt(first_out), fmt(last_out), loop.time() - t0, chunks,
+            "chat timing: %s model=%s served_by=%s first_output=%s last_output=%s total=%.1fs chunks=%d text_chars=%d tools=%s finish=%s",
+            outcome, MODEL, ",".join(sorted(served_models)) or "-", fmt(first_out), fmt(last_out), loop.time() - t0, chunks,
             sum(map(len, text_parts)), names, finish_reason,
         )
 
@@ -248,6 +249,8 @@ async def stream_chat(messages: list[dict]):
             except StopAsyncIteration:
                 break
             chunks += 1
+            if chunk.model:
+                served_models.add(chunk.model)
             if not chunk.choices:
                 continue
             choice = chunk.choices[0]
